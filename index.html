@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TEMPTRACK</title>
+
+<style>
+body {
+  font-family: Arial, sans-serif;
+  background: #eef3f7;
+  color: #17324d;
+  padding: 20px;
+}
+.container {
+  max-width: 500px;
+  margin: auto;
+  background: white;
+  padding: 24px;
+  border-radius: 18px;
+}
+h1 {
+  color: #087e8b;
+  text-align: center;
+}
+.subtitle {
+  text-align: center;
+  color: #64748b;
+}
+button {
+  width: 100%;
+  padding: 15px;
+  margin: 7px 0;
+  border: none;
+  border-radius: 10px;
+  background: #087e8b;
+  color: white;
+  font-size: 16px;
+}
+button:disabled {
+  opacity: 0.45;
+}
+#status {
+  text-align: center;
+  font-weight: bold;
+  padding: 12px;
+}
+#log {
+  background: #102438;
+  color: #7ee8d5;
+  padding: 15px;
+  height: 220px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border-radius: 10px;
+}
+</style>
+</head>
+
+<body>
+
+<div class="container">
+
+<h1>TEMPTRACK</h1>
+<p class="subtitle">
+Reusable Temperature Logger
+</p>
+<p class="subtitle">V10A - Connection Test</p>
+
+<div id="status">Disconnected</div>
+
+<button id="connect" onclick="connectBLE()">
+Connect Bluetooth
+</button>
+
+<button id="send" onclick="sendCommand('S')" disabled>
+Request System Status
+</button>
+
+<button onclick="clearLog()">
+Clear Display
+</button>
+
+<h3>Received Data</h3>
+<pre id="log">Waiting for connection...</pre>
+
+</div>
+
+<script>
+
+const SERVICE =
+"0000ffe0-0000-1000-8000-00805f9b34fb";
+
+const CHARACTERISTIC =
+"0000ffe1-0000-1000-8000-00805f9b34fb";
+
+let device;
+let characteristic;
+
+const decoder = new TextDecoder();
+const encoder = new TextEncoder();
+
+function appendLog(message) {
+  const log = document.getElementById("log");
+  log.textContent += message;
+  log.scrollTop = log.scrollHeight;
+}
+
+function clearLog() {
+  document.getElementById("log").textContent = "";
+}
+
+async function connectBLE() {
+
+  try {
+
+    if (!navigator.bluetooth) {
+      throw new Error("Open this page in Bluefy.");
+    }
+
+    document.getElementById("status").textContent =
+      "Connecting...";
+
+    device = await navigator.bluetooth.requestDevice({
+      acceptAllDevices: true,
+      optionalServices: [SERVICE]
+    });
+
+    device.addEventListener(
+      "gattserverdisconnected",
+      onDisconnected
+    );
+
+    const server = await device.gatt.connect();
+
+    const service =
+      await server.getPrimaryService(SERVICE);
+
+    characteristic =
+      await service.getCharacteristic(CHARACTERISTIC);
+
+    characteristic.addEventListener(
+      "characteristicvaluechanged",
+      receiveData
+    );
+
+    await characteristic.startNotifications();
+
+    document.getElementById("status").textContent =
+      "Connected: " + (device.name || "BLE Device");
+
+    document.getElementById("status").style.color =
+      "green";
+
+    document.getElementById("send").disabled = false;
+    document.getElementById("connect").disabled = true;
+
+    clearLog();
+    appendLog("Bluetooth connected successfully.\n");
+
+  } catch (error) {
+
+    if (device && device.gatt.connected) {
+      device.gatt.disconnect();
+    }
+
+    onDisconnected();
+    appendLog("\nERROR: " + error.message + "\n");
+
+  }
+}
+
+function receiveData(event) {
+
+  const value = event.target.value;
+  const message = decoder.decode(value, {stream: true});
+
+  appendLog(message);
+
+}
+
+async function sendCommand(command) {
+
+  try {
+
+    if (!characteristic || !device.gatt.connected) {
+      throw new Error("Bluetooth is not connected.");
+    }
+
+    const data = encoder.encode(command);
+
+    appendLog("\nTX: " + command + "\n");
+
+    if (characteristic.properties.write &&
+        characteristic.writeValueWithResponse) {
+
+      await characteristic.writeValueWithResponse(data);
+
+    } else if (
+      characteristic.properties.writeWithoutResponse &&
+      characteristic.writeValueWithoutResponse
+    ) {
+
+      await characteristic.writeValueWithoutResponse(data);
+
+    } else {
+
+      await characteristic.writeValue(data);
+
+    }
+
+  } catch (error) {
+
+    appendLog("\nERROR: " + error.message + "\n");
+
+  }
+}
+function onDisconnected() {
+
+  characteristic = null;
+
+  document.getElementById("status").textContent =
+    "Disconnected";
+
+  document.getElementById("status").style.color =
+    "red";
+
+  document.getElementById("send").disabled = true;
+  document.getElementById("connect").disabled = false;
+
+}
+
+</script>
+
+</body>
+</html>  
+  
